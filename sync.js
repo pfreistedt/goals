@@ -1,7 +1,7 @@
 // Sync with Supabase over plain HTTP (no library). The whole data set is stored as one row per person;
 // both sides are merged item by item, so phone and Mac can be used offline and catch up later.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, STRAVA_FUNCTION } from './config.js';
 import * as S from './store.js';
 
 const AUTH_KEY = 'goals-auth';
@@ -181,7 +181,7 @@ function stravaRemember(patch) {
 async function stravaCall(route, method = 'POST', body) {
   const s = await validToken();
   if (!s) throw new Error('Bitte melde dich zuerst an.');
-  return call(`/functions/v1/strava/${route}`, { method, body, token: s.access_token });
+  return call(`/functions/v1/${STRAVA_FUNCTION}/${route}`, { method, body, token: s.access_token });
 }
 
 // Runs before each sync: asks the server to fetch new activities (at most every 10 minutes).
@@ -190,7 +190,7 @@ async function stravaAutoSync(s, force = false) {
   if (!local.connected) return;
   if (!force && local.at && Date.now() - local.at < STRAVA_EVERY) return;
   try {
-    const r = await call('/functions/v1/strava/sync', { method: 'POST', token: s.access_token });
+    const r = await call(`/functions/v1/${STRAVA_FUNCTION}/sync`, { method: 'POST', token: s.access_token });
     stravaRemember({ connected: !!r?.connected, at: Date.now() });
     strava.error = '';
   } catch (e) {
