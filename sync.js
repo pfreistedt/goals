@@ -108,6 +108,7 @@ export async function signIn(email, password) {
 
 export function signOut() {
   saveSession(null);
+  localStorage.removeItem('goals-strava');
   setStatus('off');
 }
 
@@ -124,6 +125,7 @@ export function syncNow() {
     try {
       const s = await validToken();
       if (!s) return;
+      await stravaAutoSync(s);
       const rows = await call(`/rest/v1/${TABLE}?select=data&user_id=eq.${s.user.id}`, { token: s.access_token });
       const remote = rows?.[0]?.data;
       const merged = remote ? S.mergeStates(S.getState(), remote) : S.getState();
@@ -160,4 +162,75 @@ export function startAutoSync() {
   window.addEventListener('online', () => syncNow());
   setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 5 * 60_000);
   syncNow();
+}
+
+// ---- Strava (via the Supabase function "strava") ----
+
+const STRAVA_KEY = 'goals-strava';
+const STRAVA_EVERY = 10 * 60_000;
+export const strava = { connected: null, name: null, lastSync: null, error: '' };
+
+function stravaLocal() {
+  try { return JSON.parse(localStorage.getItem(STRAVA_KEY)) ?? {}; } catch { return {}; }
+}
+
+function stravaRemember(patch) {
+  localStorage.setItem(STRAVA_KEY, JSON.stringify({ ...stravaLocal(), ...patch }));
+}
+
+async function stravaCall(route, method = 'POST', body) {
+  const s = await validToken();
+  if (!s) throw new Error('Bitte melde dich zuerst an.');
+  return call(`/functions/v1/strava/${route}`, { method, body, token: s.access_token });
+}
+
+// Runs before each sync: asks the server to fetch new activities (at most every 10 minutes).
+async function stravaAutoSync(s, force = false) {
+  const local = stravaLocal();
+  if (!local.connected) return;
+  if (!force && local.at && Date.now() - local.at < STRAVA_EVERY) return;
+  try {
+    const r = await call('/functions/v1/strava/sync', { method: 'POST', token: s.access_token });
+    stravaRemember({ connected: !!r?.connected, at: Date.now() });
+    strava.error = '';
+  } catch (e) {
+    strava.error = e.message;
+    console.warn('Strava-Abruf fehlgeschlagen', e);
+  }
+}
+
+export async function stravaStatus() {
+  if (!configured() || !session()) return strava;
+  try {
+    const r = await stravaCall('status', 'GET');
+    Object.assign(strava, { connected: r.connected, name: r.athlete_name, lastSync: r.last_sync ? new Date(r.last_sync) : null, error: '' });
+    stravaRemember({ connected: r.connected });
+  } catch (e) {
+    strava.connected = stravaLocal().connected ?? false;
+    strava.error = /404|not found/i.test(e.message) ? 'Die Strava-Funktion ist in Supabase noch nicht eingerichtet.' : e.message;
+  }
+  listeners.forEach((fn) => fn());
+  return strava;
+}
+
+export async function stravaConnect() {
+  const r = await stravaCall('start', 'POST', { return_to: location.origin + location.pathname });
+  location.href = r.url;
+}
+
+export async function stravaDisconnect() {
+  await stravaCall('disconnect');
+  stravaRemember({ connected: false });
+  strava.connected = false;
+  strava.name = null;
+  listeners.forEach((fn) => fn());
+}
+
+export async function stravaSyncNow() {
+  const s = await validToken();
+  if (!s) return;
+  stravaRemember({ connected: true });
+  await stravaAutoSync(s, true);
+  await syncNow();
+  await stravaStatus();
 }

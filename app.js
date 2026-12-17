@@ -467,6 +467,7 @@ function viewSettings() {
   ${archived.length ? `<div class="sec">Archiviert</div><div class="card slist">${archived.map(item).join('')}</div>` : ''}
   <div class="sec">Sync zwischen Geräten</div>
   ${syncCard()}
+  ${Sync.configured() && Sync.session() ? `<div class="sec">Verbundene Apps</div>${stravaCard()}` : ''}
   <div class="sec">Backup</div>
   <div class="card">
     <p class="muted" style="margin-top:0">Eine Kopie all deiner Daten als Datei. Gut für alle Fälle, auch mit Sync.</p>
@@ -508,6 +509,25 @@ function syncCard() {
   </div>`;
 }
 
+function stravaCard() {
+  const st = Sync.strava;
+  const msg = ui.stravaMsg ? `<div class="banner" style="margin:0 0 12px">${esc(ui.stravaMsg)}</div>` : '';
+  const habits = S.activeHabits().filter((h) => h.source === 'strava');
+  const uses = habits.length ? `Wird übernommen in: ${habits.map((h) => esc(h.name)).join(', ')}.` : 'Noch kein Habit nutzt Strava als Datenquelle. Stell das unter "Bearbeiten → Datenquelle" ein.';
+  let body;
+  if (st.connected === null) body = `<div class="muted">Status wird geladen…</div>`;
+  else if (st.connected) {
+    const when = st.lastSync ? st.lastSync.toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+    body = `<div style="display:flex;align-items:center;gap:10px"><span class="sync-dot ok"></span><div style="flex:1;min-width:0"><div>Strava${st.name ? ` · ${esc(st.name)}` : ''}</div><div class="muted">Zuletzt abgerufen: ${when}</div></div></div>
+      <p class="muted">${uses} Neue Aktivitäten werden beim Öffnen der App geholt, höchstens alle 10 Minuten.</p>
+      <div class="row-btns"><button class="btn" data-act="strava-sync">Jetzt abrufen</button><button class="btn" data-act="strava-disconnect">Trennen</button></div>`;
+  } else {
+    body = `<p class="muted" style="margin-top:0">Verbinde Strava, damit deine Läufe automatisch eingetragen werden. ${uses}</p>
+      <button class="btn primary" data-act="strava-connect">Mit Strava verbinden</button>`;
+  }
+  return `<div class="card">${msg}${body}${st.error ? `<div class="err">${esc(st.error)}</div>` : ''}</div>`;
+}
+
 async function authAction(kind) {
   const email = document.getElementById('auth-email').value.trim();
   const pw = document.getElementById('auth-pw').value;
@@ -523,6 +543,7 @@ async function authAction(kind) {
     } else {
       await Sync.signIn(email, pw);
     }
+    Sync.stravaStatus();
     render();
   } catch (e) {
     msg.style.color = '';
@@ -564,7 +585,7 @@ function viewEdit() {
       <div><label>Ziel</label><input type="number" inputmode="decimal" step="any" min="0" value="${d.target}" data-field="target"></div>
       <div><label>Einheit (z.B. min, km, L, x)</label><input type="text" value="${esc(d.unit)}" data-field="unit"></div>
       <div><label>Schrittweite für + und −</label><input type="number" inputmode="decimal" step="any" min="0" value="${d.step}" data-field="step"></div>
-      <div><label>Datenquelle</label><select data-field="source">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${d.source === v ? 'selected' : ''}>${l}${v !== 'manual' ? ' (kommt in Phase 3)' : ''}</option>`).join('')}</select></div>
+      <div><label>Datenquelle</label><select data-field="source">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${d.source === v ? 'selected' : ''}>${l}${v === 'health' || v === 'screentime' ? ' (kommt bald)' : ''}</option>`).join('')}</select></div>
       <div class="full"><label>${d.direction === 'atMost' ? 'Gilt als geschafft ab (Toleranz)' : 'Gilt als geschafft ab'}</label>
         <div class="range"><input type="range" min="0.5" max="1" step="0.05" value="${d.threshold}" data-field="threshold"><span id="thr">${thrText}</span></div></div>
       ${h ? `<div class="full"><label>Neues Ziel gilt ab</label>${seg('from', [['today', 'Heute'], ['thisMonday', 'Diese Woche'], ['nextMonday', 'Nächste Woche'], ['always', 'Für immer']])}
@@ -623,9 +644,23 @@ function render() {
   }
 }
 
+const STRAVA_RESULT = {
+  ok: 'Strava ist verbunden. Deine Aktivitäten der letzten 60 Tage werden übernommen.',
+  abgebrochen: 'Die Verbindung mit Strava wurde abgebrochen.',
+  rechte: 'Bitte erlaube beim Verbinden den Zugriff auf deine Aktivitäten.',
+};
+
 function route() {
-  const v = location.hash.replace('#', '') || 'heute';
+  const [v0, query] = location.hash.replace('#', '').split('?');
+  const v = v0 || 'heute';
+  const result = new URLSearchParams(query ?? '').get('strava');
+  if (result) {
+    ui.stravaMsg = STRAVA_RESULT[result] ?? '';
+    history.replaceState(null, '', `${location.pathname}#einstellungen`);
+    if (result === 'ok') Sync.stravaSyncNow();
+  }
   ui.view = ['heute', 'woche', 'verlauf', 'einstellungen'].includes(v) ? v : 'heute';
+  if (ui.view === 'einstellungen' && Sync.session() && Sync.strava.connected === null) Sync.stravaStatus();
   ui.editing = null;
   render();
   window.scrollTo(0, 0);
@@ -740,6 +775,13 @@ app.addEventListener('click', (e) => {
       if (confirm('Abmelden? Deine Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.')) { Sync.signOut(); render(); }
       break;
     case 'sync-now': Sync.syncNow(); break;
+    case 'strava-connect':
+      Sync.stravaConnect().catch((err) => { Sync.strava.error = err.message; render(); });
+      break;
+    case 'strava-sync': ui.stravaMsg = ''; Sync.stravaSyncNow().then(render); break;
+    case 'strava-disconnect':
+      if (confirm('Strava trennen? Bereits übernommene Werte bleiben erhalten.')) { ui.stravaMsg = ''; Sync.stravaDisconnect().catch((err) => { Sync.strava.error = err.message; render(); }); }
+      break;
     case 'export': {
       const blob = new Blob([S.exportJSON()], { type: 'application/json' });
       const a = document.createElement('a');
