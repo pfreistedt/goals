@@ -1,7 +1,12 @@
 // Sync with Supabase over plain HTTP (no library). The whole data set is stored as one row per person;
 // both sides are merged item by item, so phone and Mac can be used offline and catch up later.
 
-import { SUPABASE_URL, SUPABASE_KEY, STRAVA_FUNCTION } from './config.js';
+import * as CONFIG from './config.js';
+
+// Read with fallbacks, so an outdated cached config.js can never stop the app from starting.
+const SUPABASE_URL = CONFIG.SUPABASE_URL ?? '';
+const SUPABASE_KEY = CONFIG.SUPABASE_KEY ?? '';
+const STRAVA_FUNCTION = CONFIG.STRAVA_FUNCTION ?? 'strava';
 import * as S from './store.js';
 
 const AUTH_KEY = 'goals-auth';

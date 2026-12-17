@@ -24,6 +24,24 @@
     <a href="#einstellungen" data-view="einstellungen"><span class="ni">⚙︎</span>Einstellungen</a>
   </nav>
   <main id="app"></main>
+  <div id="boot-error" hidden style="max-width:420px;margin:15vh auto;padding:24px;text-align:center;font-family:-apple-system,system-ui,sans-serif">
+    <h2 style="margin:0 0 8px">Die App konnte nicht starten</h2>
+    <p style="color:#6b7079;margin:0 0 16px">Wahrscheinlich passt eine zwischengespeicherte alte Version nicht zur neuen. Deine Daten bleiben erhalten.</p>
+    <button id="boot-reload" style="font:inherit;padding:10px 18px;border-radius:10px;border:none;background:#185FA5;color:#fff;cursor:pointer">Neu laden</button>
+  </div>
+  <script>
+    // If the app has not drawn anything after a few seconds, offer a clean reload (clears cached files only, never your data).
+    setTimeout(function () {
+      if (document.getElementById('app').children.length === 0) document.getElementById('boot-error').hidden = false;
+    }, 4000);
+    document.getElementById('boot-reload').onclick = async function () {
+      try {
+        if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+        if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+      } catch (e) {}
+      location.reload();
+    };
+  </script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
