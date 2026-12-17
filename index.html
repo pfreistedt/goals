@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Goals</title>
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Goals">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="nav" id="nav">
+    <div class="brand">Goals</div>
+    <a href="#heute" data-view="heute"><span class="ni">◉</span>Heute</a>
+    <a href="#woche" data-view="woche"><span class="ni">▦</span>Woche</a>
+    <a href="#verlauf" data-view="verlauf"><span class="ni">↗</span>Verlauf</a>
+    <a href="#einstellungen" data-view="einstellungen"><span class="ni">⚙︎</span>Einstellungen</a>
+  </nav>
+  <main id="app"></main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
