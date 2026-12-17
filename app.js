@@ -467,7 +467,7 @@ function viewSettings() {
   ${archived.length ? `<div class="sec">Archiviert</div><div class="card slist">${archived.map(item).join('')}</div>` : ''}
   <div class="sec">Sync zwischen Geräten</div>
   ${syncCard()}
-  ${Sync.configured() && Sync.session() ? `<div class="sec">Verbundene Apps</div>${stravaCard()}` : ''}
+  ${Sync.configured() && Sync.session() ? `<div class="sec">Verbundene Apps</div>${stravaCard()}${healthCard()}` : ''}
   <div class="sec">Backup</div>
   <div class="card">
     <p class="muted" style="margin-top:0">Eine Kopie all deiner Daten als Datei. Gut für alle Fälle, auch mit Sync.</p>
@@ -528,6 +528,32 @@ function stravaCard() {
   return `<div class="card">${msg}${body}${st.error ? `<div class="err">${esc(st.error)}</div>` : ''}</div>`;
 }
 
+function healthCard() {
+  const h = Sync.health;
+  const used = S.activeHabits().filter((x) => x.source === 'health' || x.source === 'screentime');
+  const uses = used.length ? `Wird übernommen in: ${used.map((x) => esc(x.name)).join(', ')}.` : 'Noch kein Habit nutzt Apple Health oder Bildschirmzeit als Datenquelle.';
+  const when = h.lastUsed ? h.lastUsed.toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+  const fresh = ui.healthToken
+    ? `<div class="keybox">
+        <div class="muted">Dein Schlüssel. Er wird nur jetzt angezeigt. Trag ihn im Kurzbefehl ein.</div>
+        <div class="keyrow"><code>${esc(ui.healthToken.token)}</code><button class="btn" data-act="copy" data-text="${esc(ui.healthToken.token)}">Kopieren</button></div>
+        <div class="muted">Adresse für den Kurzbefehl:</div>
+        <div class="keyrow"><code>${esc(ui.healthToken.url)}</code><button class="btn" data-act="copy" data-text="${esc(ui.healthToken.url)}">Kopieren</button></div>
+      </div>`
+    : '';
+  let body;
+  if (h.hasToken === null) body = `<div class="muted">Status wird geladen…</div>`;
+  else if (h.hasToken) {
+    body = `<div style="display:flex;align-items:center;gap:10px"><span class="sync-dot ${h.lastUsed ? 'ok' : 'idle'}"></span><div style="flex:1;min-width:0"><div>Apple Health und Bildschirmzeit</div><div class="muted">Letzte Lieferung vom Kurzbefehl: ${when}</div></div></div>
+      <p class="muted">${uses}</p>${fresh}
+      <div class="row-btns"><button class="btn" data-act="health-token">Neuen Schlüssel erstellen</button></div>`;
+  } else {
+    body = `<p class="muted" style="margin-top:0">Ein iPhone-Kurzbefehl kann jeden Morgen Schritte, Schlaf und Bildschirmzeit hierher schicken. Erstelle dafür einen persönlichen Schlüssel. ${uses}</p>${fresh}
+      <button class="btn primary" data-act="health-token">Schlüssel für Kurzbefehl erstellen</button>`;
+  }
+  return `<div class="card">${body}${h.error ? `<div class="err">${esc(h.error)}</div>` : ''}</div>`;
+}
+
 async function authAction(kind) {
   const email = document.getElementById('auth-email').value.trim();
   const pw = document.getElementById('auth-pw').value;
@@ -544,6 +570,7 @@ async function authAction(kind) {
       await Sync.signIn(email, pw);
     }
     Sync.stravaStatus();
+    Sync.healthStatus();
     render();
   } catch (e) {
     msg.style.color = '';
@@ -552,12 +579,19 @@ async function authAction(kind) {
 }
 
 function newDraft() {
-  return { id: null, name: '', emoji: '⭐️', unit: 'min', period: 'daily', direction: 'atLeast', step: 5, source: 'manual', target: 10, threshold: 0.8, from: 'today' };
+  return { id: null, name: '', emoji: '⭐️', unit: 'min', period: 'daily', direction: 'atLeast', step: 5, source: 'manual', metric: 'sleep', target: 10, threshold: 0.8, from: 'today' };
+}
+
+// Which Health value a habit uses (same rule as the server function).
+function metricOf(h) {
+  if (h.metric) return h.metric;
+  if (h.source === 'screentime') return 'screentime';
+  return /schritt|step/i.test(String(h.unit)) ? 'steps' : 'sleep';
 }
 
 function draftFromHabit(h) {
   const g = h.goals[h.goals.length - 1];
-  return { id: h.id, name: h.name, emoji: h.emoji, unit: h.unit, period: h.period, direction: h.direction, step: h.step, source: h.source, target: g.target, threshold: g.threshold, from: h.period === 'weekly' ? 'thisMonday' : 'today' };
+  return { id: h.id, name: h.name, emoji: h.emoji, unit: h.unit, period: h.period, direction: h.direction, step: h.step, source: h.source, metric: metricOf(h), target: g.target, threshold: g.threshold, from: h.period === 'weekly' ? 'thisMonday' : 'today' };
 }
 
 function viewEdit() {
@@ -585,7 +619,8 @@ function viewEdit() {
       <div><label>Ziel</label><input type="number" inputmode="decimal" step="any" min="0" value="${d.target}" data-field="target"></div>
       <div><label>Einheit (z.B. min, km, L, x)</label><input type="text" value="${esc(d.unit)}" data-field="unit"></div>
       <div><label>Schrittweite für + und −</label><input type="number" inputmode="decimal" step="any" min="0" value="${d.step}" data-field="step"></div>
-      <div><label>Datenquelle</label><select data-field="source">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${d.source === v ? 'selected' : ''}>${l}${v === 'health' || v === 'screentime' ? ' (kommt bald)' : ''}</option>`).join('')}</select></div>
+      <div><label>Datenquelle</label><select data-field="source">${Object.entries(SOURCES).map(([v, l]) => `<option value="${v}" ${d.source === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${d.source === 'health' ? `<div><label>Wert aus Apple Health</label>${seg('metric', [['steps', 'Schritte'], ['sleep', 'Schlaf']])}</div>` : ''}
       <div class="full"><label>${d.direction === 'atMost' ? 'Gilt als geschafft ab (Toleranz)' : 'Gilt als geschafft ab'}</label>
         <div class="range"><input type="range" min="0.5" max="1" step="0.05" value="${d.threshold}" data-field="threshold"><span id="thr">${thrText}</span></div></div>
       ${h ? `<div class="full"><label>Neues Ziel gilt ab</label>${seg('from', [['today', 'Heute'], ['thisMonday', 'Diese Woche'], ['nextMonday', 'Nächste Woche'], ['always', 'Für immer']])}
@@ -611,7 +646,7 @@ function saveDraft() {
   if (!(step > 0)) { err.textContent = 'Die Schrittweite muss größer als 0 sein.'; return; }
   const today = D.todayKey();
   const fromMap = { today, thisMonday: D.weekStart(today), nextMonday: D.addDays(D.weekStart(today), 7) };
-  const base = { name: d.name.trim(), emoji: d.emoji.trim() || '•', unit: d.unit.trim() || 'x', period: d.period, direction: d.direction, step, source: d.source };
+  const base = { name: d.name.trim(), emoji: d.emoji.trim() || '•', unit: d.unit.trim() || 'x', period: d.period, direction: d.direction, step, source: d.source, metric: d.source === 'health' ? d.metric : d.source === 'screentime' ? 'screentime' : undefined };
 
   if (d.id) {
     const h = S.getHabit(d.id);
@@ -660,7 +695,7 @@ function route() {
     if (result === 'ok') Sync.stravaSyncNow();
   }
   ui.view = ['heute', 'woche', 'verlauf', 'einstellungen'].includes(v) ? v : 'heute';
-  if (ui.view === 'einstellungen' && Sync.session() && Sync.strava.connected === null) Sync.stravaStatus();
+  if (ui.view === 'einstellungen' && Sync.session() && Sync.strava.connected === null) { Sync.stravaStatus(); Sync.healthStatus(); }
   ui.editing = null;
   render();
   window.scrollTo(0, 0);
@@ -775,6 +810,13 @@ app.addEventListener('click', (e) => {
       if (confirm('Abmelden? Deine Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.')) { Sync.signOut(); render(); }
       break;
     case 'sync-now': Sync.syncNow(); break;
+    case 'health-token':
+      if (Sync.health.hasToken && !confirm('Neuen Schlüssel erstellen? Der alte funktioniert dann nicht mehr und muss im Kurzbefehl ersetzt werden.')) break;
+      Sync.createHealthToken().then((r) => { ui.healthToken = r; render(); }).catch((err) => { Sync.health.error = err.message; render(); });
+      break;
+    case 'copy':
+      navigator.clipboard?.writeText(el.dataset.text).then(() => { el.textContent = 'Kopiert'; setTimeout(() => { el.textContent = 'Kopieren'; }, 1500); });
+      break;
     case 'strava-connect':
       Sync.stravaConnect().catch((err) => { Sync.strava.error = err.message; render(); });
       break;

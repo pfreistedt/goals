@@ -231,6 +231,30 @@ export async function stravaDisconnect() {
   listeners.forEach((fn) => fn());
 }
 
+// ---- Apple Health / Screen Time shortcut key ----
+
+export const health = { hasToken: null, lastUsed: null, url: null, error: '' };
+
+export async function healthStatus() {
+  if (!configured() || !session()) return health;
+  try {
+    const r = await stravaCall('health-status', 'GET');
+    Object.assign(health, { hasToken: r.has_token, lastUsed: r.last_used ? new Date(r.last_used) : null, url: r.url, error: '' });
+  } catch (e) {
+    health.hasToken = false;
+    health.error = /404|not found|unbekannte/i.test(e.message) ? 'Bitte aktualisiere zuerst die Funktion in Supabase (siehe HEALTH.md).' : e.message;
+  }
+  listeners.forEach((fn) => fn());
+  return health;
+}
+
+// Creates a new key; an older key stops working.
+export async function createHealthToken() {
+  const r = await stravaCall('health-token');
+  Object.assign(health, { hasToken: true, url: r.url, error: '' });
+  return r;
+}
+
 export async function stravaSyncNow() {
   const s = await validToken();
   if (!s) return;
