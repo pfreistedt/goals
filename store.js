@@ -28,13 +28,14 @@ const DEFAULT_HABITS = [
 }));
 
 function fresh() {
-  return { version: 1, habits: structuredClone(DEFAULT_HABITS), entries: {}, pauses: {}, deleted: {}, layoutT: 0 };
+  return { version: 1, habits: structuredClone(DEFAULT_HABITS), entries: {}, pauses: {}, deleted: {}, layoutT: 0, resetAt: 0 };
 }
 
 // Brings older saved data up to the current shape.
 function migrate(s) {
   s.deleted ??= {};
   s.layoutT ??= 0;
+  s.resetAt ??= 0;
   s.entries ??= {};
   s.pauses ??= {};
   for (const h of s.habits) h.t ??= 0;
@@ -176,7 +177,9 @@ export function setGoal(habit, from, target, threshold) {
 export function mergeStates(a, b) {
   a = migrate(structuredClone(a));
   b = migrate(structuredClone(b));
-  const out = { version: 1, entries: {}, pauses: {}, deleted: {}, layoutT: Math.max(a.layoutT, b.layoutT) };
+  // resetAt: everything logged before this moment was cleared on purpose (on any device).
+  const resetAt = Math.max(a.resetAt, b.resetAt);
+  const out = { version: 1, entries: {}, pauses: {}, deleted: {}, layoutT: Math.max(a.layoutT, b.layoutT), resetAt };
 
   for (const src of [a.deleted, b.deleted]) for (const [id, t] of Object.entries(src)) out.deleted[id] = Math.max(out.deleted[id] ?? 0, t);
 
@@ -195,17 +198,26 @@ export function mergeStates(a, b) {
     for (const [day, items] of Object.entries(s.entries)) {
       out.entries[day] ??= {};
       for (const [hid, e] of Object.entries(items)) {
-        if (out.deleted[hid]) continue;
+        if (out.deleted[hid] || e.t <= resetAt) continue;
         const cur = out.entries[day][hid];
         if (!cur || e.t > cur.t) out.entries[day][hid] = e;
       }
     }
     for (const [day, p] of Object.entries(s.pauses)) {
+      if (p.t <= resetAt) continue;
       const cur = out.pauses[day];
       if (!cur || p.t > cur.t) out.pauses[day] = p;
     }
   }
   return out;
+}
+
+// Clears all logged values and pauses on every device; habits and goals stay.
+export function clearEntries() {
+  state.entries = {};
+  state.pauses = {};
+  state.resetAt = now();
+  save();
 }
 
 // Replaces local data with merged data from the server (does not trigger another upload).

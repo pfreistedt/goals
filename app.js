@@ -475,6 +475,11 @@ function viewSettings() {
       <button class="btn" data-act="export">Backup herunterladen</button>
       <label class="btn" style="display:inline-block">Backup laden<input type="file" accept="application/json" data-input="import" hidden></label>
     </div>
+  </div>
+  <div class="sec">Neu anfangen</div>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Löscht alle eingetragenen Werte und Pausen, auf allen Geräten. Deine Habits und Ziele bleiben. Läufe aus Strava (letzte 14 Tage) und die Werte vom Kurzbefehl kommen beim nächsten Abruf wieder.</p>
+    <button class="btn danger" data-act="clear-entries">Alle Einträge löschen</button>
   </div>`;
 }
 
@@ -823,6 +828,13 @@ app.addEventListener('click', (e) => {
     case 'strava-sync': ui.stravaMsg = ''; Sync.stravaSyncNow().then(render); break;
     case 'strava-disconnect':
       if (confirm('Strava trennen? Bereits übernommene Werte bleiben erhalten.')) { ui.stravaMsg = ''; Sync.stravaDisconnect().catch((err) => { Sync.strava.error = err.message; render(); }); }
+      break;
+    case 'clear-entries':
+      if (confirm('Wirklich alle Einträge und Pausen löschen? Das gilt für alle Geräte und lässt sich nur mit einem Backup rückgängig machen. Tipp: Lade vorher ein Backup herunter.')) {
+        S.clearEntries();
+        if (Sync.session()) Sync.syncNow().then(() => { if (Sync.strava.connected) return Sync.stravaSyncNow(); }).finally(render);
+        alert('Alle Einträge wurden gelöscht.');
+      }
       break;
     case 'export': {
       const blob = new Blob([S.exportJSON()], { type: 'application/json' });
